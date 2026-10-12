@@ -102,6 +102,8 @@
   #plane.xray #fus,#plane.xray .fusPart{fill-opacity:.55}
   #plane.xray #seats{opacity:1 !important}
   .hotspot{cursor:pointer}
+  /* guide rings and effects are indicators only — never block clicks */
+  #targets,#fx{pointer-events:none}
 </style>
 </head>
 <body>
@@ -376,7 +378,7 @@
           <rect x="-6" y="-11" width="12" height="9" rx="3" fill="#ffd166" stroke="#17395c" stroke-width="2"/>
         </g>
         <g id="maya" class="draggable">
-          <circle cx="0" cy="-32" r="30" fill="transparent"/>
+          <circle id="mayaHit" cx="0" cy="-32" r="30" fill="transparent"/>
           <rect x="-11" y="-27" width="8.5" height="27" rx="3" fill="#2f6fd6" stroke="#17395c" stroke-width="2"/>
           <rect x="2.5" y="-27" width="8.5" height="27" rx="3" fill="#2f6fd6" stroke="#17395c" stroke-width="2"/>
           <rect x="-13" y="-6" width="12" height="6" rx="2.5" fill="#c1121f" stroke="#17395c" stroke-width="1.5"/>
@@ -634,6 +636,8 @@ function setStep(st){
   document.querySelectorAll('.tp').forEach(t=>t.classList.remove('on'));
   const tp=TP[st];
   if(tp) $(tp).classList.add('on');
+  // while the backpack is the star of the show, let it win pointer clicks over Maya's grab circle
+  $('mayaHit').style.pointerEvents=(st==='secBag')?'none':'';
   const n=STEP_NUM[st];
   setHint((n?`<span class="stepChip">Step ${n}/9</span>`:'')+(HINTS[st]||''));
   $('speedo').classList.toggle('show', st==='throttle'||st==='rotate');
@@ -680,7 +684,13 @@ const ZONES={
 let drag=null;
 function startDrag(e,g,kind){
   if(drag) return;
-  if(kind==='maya'&&(S.boarded||S.step==='cruise')) return;
+  if(kind==='maya'){
+    if(S.boarded||S.step==='cruise') return;
+    if(S.step==='secBag'||S.step==='bottle'){
+      hintFlash('🎒 First send the <b>orange backpack</b> into the <b>X-RAY machine</b>!');
+      return;
+    }
+  }
   e.preventDefault();
   const p=svgPt(e);
   const pos=kind==='maya'?MAY:kind==='backpack'?PACK:CASE;
@@ -731,6 +741,10 @@ bindDrag('maya','maya');
 bindDrag('backpack','backpack');
 
 /* ---------------- drop handlers ---------------- */
+/* draw the backpack above Maya while it is being carried to the X-ray, so nothing blocks grabbing it */
+function raiseBackpack(){ svg.insertBefore($('backpack'),$('fx')); }
+function lowerBackpack(){ $('maya').parentNode.insertBefore($('backpack'),$('maya')); }
+
 function dropCheckin(){
   if(S.step!=='arrive') return;
   S.suitcase='counter';
@@ -764,6 +778,7 @@ function dropCheckin(){
         sBeepOk();
         radio('BAGGAGE','🧳 Your suitcase is ON THE PLANE! It rides underneath, in the cargo hold.');
         PACK.attached=false; PACK.x=MAY.x+30; PACK.y=MAY.y-40;
+        raiseBackpack();
         setStep('secBag');
       }},
   ]);
@@ -807,7 +822,7 @@ function afterBottleCleared(){
   $('backpack').setAttribute('opacity','1');
   PACK.x=462; PACK.y=415; S.pack='cleared'; renderStatus();
   chain([{dur:.5,fn:k=>{PACK.x=lerp(462,MAY.x+30,k); PACK.y=lerp(415,MAY.y-40,k);},
-    end:()=>{ PACK.attached=true; S.step='secBag'; setStep('secMaya'); }}]);
+    end:()=>{ PACK.attached=true; S.step='secBag'; lowerBackpack(); setStep('secMaya'); }}]);
 }
 function dropArch(){
   if(S.step!=='secBag'&&S.step!=='secMaya') return;
@@ -1081,17 +1096,19 @@ window.__sim={
   drag(id,x,y){
     const pos=id==='maya'?MAY:id==='backpack'?PACK:CASE;
     const g=$(id);
+    const r=g.getBoundingClientRect();
+    const sx=r.left+r.width/2, sy=r.top+r.height/2;
+    const el=document.elementFromPoint(sx,sy)||g;   // honest hit-test, like a real finger/cursor
     const ctm=svg.getScreenCTM();
     const toC=(px,py)=>({x:px*ctm.a+ctm.e, y:py*ctm.d+ctm.f});
     const fire=(tgt,type,px,py)=>tgt.dispatchEvent(new PointerEvent(type,{clientX:px,clientY:py,pointerId:7,bubbles:true,cancelable:true}));
-    let c=toC(pos.x,pos.y-30);
-    fire(g,'pointerdown',c.x,c.y);
+    fire(el,'pointerdown',sx,sy);
     const steps=6;
     let i=0;
     const iv=setInterval(()=>{
       i++;
       const k=i/steps;
-      c=toC(lerp(pos.x,x,k),lerp(pos.y-30,y-30,k));
+      const c=toC(lerp(pos.x,x,k),lerp(pos.y-30,y-30,k));
       fire(window,'pointermove',c.x,c.y);
       if(i>=steps){ clearInterval(iv); fire(window,'pointerup',c.x,c.y); }
     },60);
